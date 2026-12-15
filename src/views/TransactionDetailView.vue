@@ -447,7 +447,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppScaffold from '../components/AppScaffold.vue';
 import { db } from '../db/database';
@@ -458,6 +458,7 @@ import { formatRupiah, formatTanggalWita } from '../utils/format';
 import type { Transaction, TransactionItem, Account } from '../db/types';
 import { AppError } from '../core/errors';
 import { getLayananDef } from '../core/layanan';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import SearchableSelect from '../components/SearchableSelect.vue';
 
 const route = useRoute();
@@ -718,6 +719,12 @@ async function reloadData() {
 
 onMounted(async () => {
   await reloadData();
+});
+
+watch(remoteSyncRevision, async () => {
+  if (!showEditDialog.value && !showVoidDialog.value) {
+    await reloadData();
+  }
 });
 
 async function handleEdit() {

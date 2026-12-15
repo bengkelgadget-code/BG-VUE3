@@ -1,15 +1,5 @@
 <template>
   <router-view />
-  <!-- Toast Pesan Sukses Global (b10) -->
-  <transition name="fade">
-    <div
-      v-if="syncSuccessMessage"
-      class="app-toast-success feedback-banner success"
-      data-testid="sync-toast-success"
-    >
-      {{ syncSuccessMessage }}
-    </div>
-  </transition>
   <!-- Toast Live Update Otomatis (ala Server Pulsa) -->
   <transition name="fade">
     <div
@@ -26,30 +16,23 @@
     :update="availableUpdate"
     @dismiss="handleDismissUpdate"
   />
-  <CloudSyncDialog
-    v-if="showCloudSyncDialog"
-    @dismiss="showCloudSyncDialog = false"
-    @pulled="handleDataPulled"
-  />
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
+import { ref, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useSettingsStore } from './stores/settingsStore';
 import { useAuthStore } from './stores/authStore';
+import { authService } from './services/authService';
 import { liveUpdateService, type ApkUpdate } from './services/liveUpdateService';
-import { supabaseSyncService } from './services/supabaseSyncService';
+import { supabaseSyncService, remoteSyncRevision } from './services/supabaseSyncService';
 import UpdateDialog from './components/UpdateDialog.vue';
-import CloudSyncDialog from './components/CloudSyncDialog.vue';
 
 const router = useRouter();
 const settingsStore = useSettingsStore();
 const authStore = useAuthStore();
 
 const availableUpdate = ref<ApkUpdate | null>(null);
-const showCloudSyncDialog = ref(false);
-const syncSuccessMessage = ref('');
 const liveUpdateToastMessage = ref('');
 
 function isAtHome(): boolean {
@@ -59,7 +42,7 @@ function isAtHome(): boolean {
 }
 
 function isSafeToApply(): boolean {
-  return isAtHome() && !showCloudSyncDialog.value;
+  return isAtHome();
 }
 
 async function tryApplyPendingBundle() {
@@ -76,15 +59,22 @@ async function tryApplyPendingBundle() {
   }
 }
 
-// Tunda reload bila route saat ini bukan Home atau dialog sinkron sedang terbuka (b12/b13)
+// Tunda reload bila route saat ini bukan Home (b12/b13)
 watch(
-  [() => router?.currentRoute.value.path, () => showCloudSyncDialog.value],
+  () => router?.currentRoute.value.path,
   () => {
     if (liveUpdateService.hasPendingBundle() && isSafeToApply()) {
       tryApplyPendingBundle();
     }
   }
 );
+
+// Perbarui state sesi & pengaturan saat data baru datang dari cloud
+watch(remoteSyncRevision, async () => {
+  await authService.refreshCurrentUser();
+  await authStore.checkInit();
+  await settingsStore.loadSettings();
+});
 
 function handleDismissUpdate() {
   if (availableUpdate.value?.forceUpdate) {
@@ -93,42 +83,14 @@ function handleDismissUpdate() {
   availableUpdate.value = null;
 }
 
-async function handleDataPulled(count?: number) {
-  await authStore.checkInit();
-  await settingsStore.loadSettings();
-  syncSuccessMessage.value = count !== undefined && count > 0
-    ? `Data berhasil ditarik dari cloud (${count} data dipulihkan).`
-    : 'Data berhasil ditarik dari cloud.';
-  setTimeout(() => {
-    syncSuccessMessage.value = '';
-  }, 4000);
-}
-
 onMounted(async () => {
   await settingsStore.loadSettings();
   await authStore.checkInit();
 
-  // 1. Pengecekan sinkronisasi Supabase saat aplikasi dibuka (b9).
-  // Data kosong & terkonfigurasi & ada data cloud -> tawarkan dialog tarik data.
-  // Bila data lokal sudah ada -> jalankan pushAll secara silent.
-  try {
-    if (supabaseSyncService.isConfigured()) {
-      const isOffered = typeof localStorage !== 'undefined' && localStorage.getItem('buku_konter_sync_offered');
-      const isEmpty = await supabaseSyncService.isLocalEmpty();
-      if (!isOffered && isEmpty) {
-        const hasCloud = await supabaseSyncService.hasCloudData();
-        if (hasCloud) {
-          if (typeof localStorage !== 'undefined') {
-            localStorage.setItem('buku_konter_sync_offered', 'true');
-          }
-          showCloudSyncDialog.value = true;
-        }
-      } else if (!isEmpty) {
-        supabaseSyncService.pushAll().catch(() => {});
-      }
-    }
-  } catch {
-    // Abaikan diam-diam bila offline / gagal
+  // 1. Jalankan sinkronisasi otomatis di belakang layar (b40 — tanpa dialog/tombol).
+  if (supabaseSyncService.isConfigured()) {
+    supabaseSyncService.startAutoSync();
+    void supabaseSyncService.runBackgroundSync();
   }
 
   // 2. Pengecekan live update otomatis saat aplikasi dibuka (silent check ala Server Pulsa, Capgo).
@@ -143,7 +105,7 @@ onMounted(async () => {
           liveUpdateToastMessage.value = 'Memuat pembaruan...';
           await liveUpdateService.applyDownloadedBundle(bundle, update.bundleVersion);
         } else {
-          // Tunda reload jika sedang di luar Home atau dialog sinkron sedang terbuka (b12/b13)
+          // Tunda reload jika sedang di luar Home (b12/b13)
           liveUpdateService.setPendingBundle({ bundle, version: update.bundleVersion });
           liveUpdateToastMessage.value = 'Pembaruan siap, akan diterapkan di Beranda.';
           setTimeout(() => {
@@ -161,6 +123,10 @@ onMounted(async () => {
   } catch {
     // Abaikan jika offline / koneksi gagal
   }
+});
+
+onUnmounted(() => {
+  supabaseSyncService.stopAutoSync();
 });
 </script>
 

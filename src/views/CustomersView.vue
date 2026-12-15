@@ -55,10 +55,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, watch, onMounted } from 'vue';
 import AppScaffold from '../components/AppScaffold.vue';
 import EmptyState from '../components/EmptyState.vue';
 import { customerService } from '../services/customerService';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import { formatRupiah } from '../utils/format';
 import type { Customer } from '../db/types';
 
@@ -66,6 +67,10 @@ const customers = ref<Customer[]>([]);
 const searchQuery = ref<string>('');
 
 onMounted(async () => {
+  await loadData();
+});
+
+watch(remoteSyncRevision, async () => {
   await loadData();
 });
 

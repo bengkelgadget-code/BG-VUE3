@@ -9,6 +9,7 @@ import { authService } from './authService';
 import { accountService } from './accountService';
 import { getWitaDateString } from '../utils/datePeriod';
 import { getLayananDef, ownerLayanan } from '../core/layanan';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export interface CartItemInput {
   productId: string;
@@ -309,6 +310,8 @@ export class TransactionService {
           modalSnapshot: itemModalSnapshot,
           hargaJualSnapshot: itemHargaJualSnapshot,
           subtotal: itemSubtotal,
+          createdAt: now,
+          updatedAt: now,
         });
       }
 
@@ -332,6 +335,8 @@ export class TransactionService {
         modalSnapshot: modal,
         hargaJualSnapshot: hargaJual,
         subtotal: hargaJual,
+        createdAt: now,
+        updatedAt: now,
       });
     }
 
@@ -444,6 +449,7 @@ export class TransactionService {
                 : input.nominal + (input.feePaidBy === 'cash' ? input.fee : 0);
               await db.customers.update(input.customerId!, {
                 balanceHutang: customer.balanceHutang + debtAmount,
+                updatedAt: now,
               });
             }
           } else {
@@ -486,6 +492,7 @@ export class TransactionService {
       }
     );
 
+    supabaseSyncService.scheduleSync('transaction');
     return transactionId;
   }
 
@@ -616,6 +623,7 @@ export class TransactionService {
               : tx.nominal + (tx.feePaidBy === 'cash' ? tx.fee : 0);
             await db.customers.update(tx.customerId, {
               balanceHutang: Math.max(0, customer.balanceHutang - debtAmount),
+              updatedAt: now,
             });
           }
         }
@@ -637,6 +645,8 @@ export class TransactionService {
         });
       }
     );
+
+    supabaseSyncService.scheduleSync('transaction');
   }
 
   /**
@@ -866,7 +876,7 @@ export class TransactionService {
             oldCustomerName = cust.name;
             const trimmedCustName = input.customerName.trim();
             if (trimmedCustName && trimmedCustName !== cust.name) {
-              await db.customers.update(tx.customerId, { name: trimmedCustName });
+              await db.customers.update(tx.customerId, { name: trimmedCustName, updatedAt: now });
               updatedCustomerName = trimmedCustName;
             }
           }
@@ -907,6 +917,7 @@ export class TransactionService {
                 await db.transactionItems.update(singleItem.id, {
                   modalSnapshot: newPrice,
                   subtotal: newNominal,
+                  updatedAt: now,
                 });
                 singleItem.modalSnapshot = newPrice;
                 singleItem.subtotal = newNominal;
@@ -914,6 +925,7 @@ export class TransactionService {
                 await db.transactionItems.update(singleItem.id, {
                   hargaJualSnapshot: newPrice,
                   subtotal: newNominal,
+                  updatedAt: now,
                 });
                 singleItem.hargaJualSnapshot = newPrice;
                 singleItem.subtotal = newNominal;
@@ -987,6 +999,7 @@ export class TransactionService {
                   : newNominal + (tx.feePaidBy === 'cash' ? newFee : 0);
                 await db.customers.update(tx.customerId, {
                   balanceHutang: Math.max(0, customer.balanceHutang - oldDebt + newDebt),
+                  updatedAt: now,
                 });
               }
             }
@@ -1061,6 +1074,8 @@ export class TransactionService {
         });
       }
     );
+
+    supabaseSyncService.scheduleSync('transaction');
   }
 
   public async listTransactions(params?: {

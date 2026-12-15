@@ -432,7 +432,12 @@ function onSearchInputSearch(e: Event) {
   selectHighlighted(true);
 }
 
-function onSearchInputCompositionEnd() {
+function onSearchInputCompositionEnd(e?: Event) {
+  // Jangan memilih bila query berakhir dengan spasi (commit spasi di keyboard virtual Android, bukan Enter)
+  const compData = (e as CompositionEvent | undefined)?.data ?? '';
+  if (searchQuery.value.endsWith(' ') || compData.endsWith(' ')) {
+    return;
+  }
   if (isOpen.value && filteredOptions.value.length > 0) {
     if (Date.now() - lastKeyCode229Timestamp < 150) {
       if (Date.now() - lastEnterHandledTimestamp < 300) return;

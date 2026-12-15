@@ -1,6 +1,7 @@
 import { db } from '../db/database';
 import { formatCsvDateTime } from '../utils/format';
 import { AppError } from '../core/errors';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export class BackupService {
   /**
@@ -203,6 +204,9 @@ export class BackupService {
         }
       }
     );
+
+    supabaseSyncService.clearPendingTombstones();
+    supabaseSyncService.scheduleSync('master');
   }
 }
 

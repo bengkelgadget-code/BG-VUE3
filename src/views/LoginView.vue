@@ -11,40 +11,26 @@
         {{ errorMessage }}
       </div>
 
-      <!-- Umpan balik pulihkan akun (b21): di luar blok v-if di bawah, supaya
-           tetap terlihat sesudah form login muncul (userList terisi). -->
-      <div v-if="restoreSuccessMessage" class="success-banner" data-testid="restore-success">
-        {{ restoreSuccessMessage }}
-      </div>
-      <div v-if="restoreErrorMessage" class="error-banner" data-testid="restore-error">
-        {{ restoreErrorMessage }}
-      </div>
-
-      <!-- Belum ada akun di HP ini (b21): halaman awal adalah Login,
-           bukan SetupOwner — supaya di HP baru user bisa login dulu
-           (akun dipulihkan dari cloud) atau buat akun bila memang belum punya. -->
+      <!-- Belum ada akun di HP ini (b40): sinkronisasi otomatis jalan di belakang layar saat dibuka,
+           tanpa tombol Pulihkan Akun. Bila cloud punya akun, form login langsung muncul; bila kosong/offline,
+           tampilkan tautan Buat Akun. -->
       <div v-if="userList.length === 0" class="no-user">
-        <p class="no-user-text">Belum ada akun di HP ini.</p>
-        <p class="no-user-desc">
-          Kalau kamu sudah punya akun di HP lain, pulihkan dulu dari cloud — tidak perlu buat akun baru.
-        </p>
+        <template v-if="isInitialSyncing">
+          <p class="no-user-text" data-testid="login-initial-sync">Menghubungkan data...</p>
+          <p class="no-user-desc">
+            Memeriksa akun &amp; data konter secara otomatis...
+          </p>
+        </template>
+        <template v-else>
+          <p class="no-user-text">Belum ada akun di HP ini.</p>
+          <p class="no-user-desc">
+            Silakan buat akun Owner baru bila belum memiliki data di konter.
+          </p>
 
-        <button
-          type="button"
-          class="restore-btn"
-          data-testid="btn-restore-cloud"
-          :disabled="isRestoring"
-          @click="handleRestoreFromCloud"
-        >
-          <span v-if="!isRestoring">Pulihkan Akun dari Cloud</span>
-          <span v-else>Memulihkan...</span>
-        </button>
-
-        <div class="divider"><span>atau</span></div>
-
-        <router-link to="/setup-owner" class="create-account-link" data-testid="link-create-account">
-          Belum punya akun? Buat Akun
-        </router-link>
+          <router-link to="/setup-owner" class="create-account-link" data-testid="link-create-account">
+            Belum punya akun? Buat Akun
+          </router-link>
+        </template>
       </div>
 
       <form v-else class="login-form" @submit.prevent="handleLogin" @keydown="handleFormKeyDown($event, $el)" @keyup="handleFormKeyUp($event, $el)">
@@ -92,7 +78,7 @@ import { useRouter } from 'vue-router';
 import { db } from '../db/database';
 import type { User } from '../db/types';
 import { useAuthStore } from '../stores/authStore';
-import { supabaseSyncService } from '../services/supabaseSyncService';
+import { supabaseSyncService, remoteSyncRevision } from '../services/supabaseSyncService';
 import { AppError } from '../core/errors';
 import SearchableSelect from '../components/SearchableSelect.vue';
 import { handleFormKeyDown, handleFormKeyUp } from '../utils/formNavigation';
@@ -112,9 +98,7 @@ const userSelectOptions = computed(() =>
 const pin = ref('');
 const errorMessage = ref('');
 const isLoading = ref(false);
-const isRestoring = ref(false);
-const restoreSuccessMessage = ref('');
-const restoreErrorMessage = ref('');
+const isInitialSyncing = ref(false);
 
 async function loadUsers() {
   const users = await db.users.filter((u) => u.isActive).toArray();
@@ -126,50 +110,40 @@ async function loadUsers() {
 
 onMounted(async () => {
   await loadUsers();
+
+  // HP baru / data lokal kosong: tarik data cloud otomatis sebelum form tampil (b40)
+  if (userList.value.length === 0 && supabaseSyncService.isConfigured()) {
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOffline) {
+      void supabaseSyncService.runBackgroundSync();
+      return;
+    }
+
+    isInitialSyncing.value = true;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        supabaseSyncService.ensureInitialSync(),
+        new Promise<void>((resolve) => {
+          timeoutHandle = setTimeout(resolve, 5000);
+        }),
+      ]);
+      await authStore.checkInit();
+      await loadUsers();
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      isInitialSyncing.value = false;
+    }
+  }
 });
 
-// Bila akun dipulihkan lewat dialog CloudSync di App.vue (tampil di atas
-// halaman ini saat install baru), muat ulang daftar petugas agar form
-// login langsung muncul tanpa perlu refresh manual.
+// Bila akun masuk lewat background sync / retry otomatis, muat ulang daftar petugas
 watch(
-  () => authStore.hasUser,
-  async (has) => {
-    if (has) {
-      await loadUsers();
-    }
+  [() => authStore.hasUser, remoteSyncRevision],
+  async () => {
+    await loadUsers();
   }
 );
-
-// Pulihkan akun dari cloud (bk_sync) — untuk pindah HP tanpa buat akun baru.
-async function handleRestoreFromCloud() {
-  restoreSuccessMessage.value = '';
-  restoreErrorMessage.value = '';
-  isRestoring.value = true;
-  try {
-    const result = await supabaseSyncService.pullAll();
-    await authStore.checkInit();
-    await loadUsers();
-    if (userList.value.length === 0) {
-      restoreErrorMessage.value =
-        'Tidak ada data akun di cloud. Silakan buat akun baru di bawah.';
-    } else {
-      restoreSuccessMessage.value =
-        result.pulled > 0
-          ? `Akun berhasil dipulihkan dari cloud (${result.pulled} data). Silakan login.`
-          : 'Akun berhasil dipulihkan dari cloud. Silakan login.';
-    }
-  } catch (err: unknown) {
-    if (err instanceof AppError) {
-      restoreErrorMessage.value = err.message;
-    } else if (err instanceof Error) {
-      restoreErrorMessage.value = err.message;
-    } else {
-      restoreErrorMessage.value = 'Gagal memulihkan akun dari cloud. Periksa koneksi internet.';
-    }
-  } finally {
-    isRestoring.value = false;
-  }
-}
 
 async function handleLogin() {
   if (!selectedUserId.value || !pin.value) return;
@@ -177,6 +151,7 @@ async function handleLogin() {
   isLoading.value = true;
   try {
     await authStore.login(selectedUserId.value, pin.value);
+    void supabaseSyncService.runBackgroundSync();
     router.replace('/');
   } catch (err: unknown) {
     if (err instanceof AppError) {

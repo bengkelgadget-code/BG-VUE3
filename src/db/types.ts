@@ -20,6 +20,7 @@ export interface AccountLedger {
   delta: number; // int Rupiah, boleh negatif
   note?: string;
   createdAt: number; // epoch ms
+  updatedAt?: number; // epoch ms (sync b40)
 }
 
 export type ProductCategory =
@@ -119,6 +120,8 @@ export interface TransactionItem {
   modalSnapshot: number; // int Rupiah
   hargaJualSnapshot: number; // int Rupiah
   subtotal: number; // qty * hargaJualSnapshot
+  createdAt?: number; // epoch ms (sync b40)
+  updatedAt?: number; // epoch ms (sync b40)
 }
 
 export interface Shift {
@@ -134,6 +137,7 @@ export interface Shift {
   penjelasanSelisih?: Record<string, string>;
   status: 'open' | 'closed' | 'handed_over' | 'pending_owner';
   note?: string;
+  updatedAt?: number; // epoch ms (sync b40)
 }
 
 export interface ShiftHandover {
@@ -145,6 +149,7 @@ export interface ShiftHandover {
   status: 'done' | 'pending_owner';
   note?: string;
   createdAt: number;
+  updatedAt?: number; // epoch ms (sync b40)
 }
 
 export interface StockMovement {
@@ -156,6 +161,7 @@ export interface StockMovement {
   shiftId?: string;
   actorUserId: string;
   createdAt: number;
+  updatedAt?: number; // epoch ms (sync b40)
 }
 
 export type UserRole = 'owner' | 'admin' | 'kepala_kasir' | 'kasir';
@@ -167,6 +173,7 @@ export interface User {
   pinHash: string; // SHA-256 hash saja, bukan PIN mentah
   isActive: boolean;
   createdAt: number;
+  updatedAt?: number; // epoch ms (sync b40)
 }
 
 export interface Customer {
@@ -177,6 +184,7 @@ export interface Customer {
   balanceHutang: number; // int Rupiah, >= 0
   isActive?: boolean;
   createdAt: number;
+  updatedAt?: number; // epoch ms (sync b40)
 }
 
 export type NewCustomer = Omit<Customer, 'id' | 'balanceHutang' | 'createdAt'>;
@@ -199,6 +207,7 @@ export interface AuditLog {
   entityId: string;
   detail: string; // JSON ringkas
   createdAt: number;
+  updatedAt?: number; // epoch ms (sync b40)
 }
 
 export interface Brand {
@@ -217,4 +226,5 @@ export interface AppSettings {
   defaultCashAccountId?: string;
   hidePlayProtectNotice?: boolean;
   cloudAutoSync?: boolean;
+  updatedAt?: number; // epoch ms (sync b40)
 }

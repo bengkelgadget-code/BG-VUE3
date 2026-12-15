@@ -110,11 +110,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import AppScaffold from '../components/AppScaffold.vue';
 import EmptyState from '../components/EmptyState.vue';
 import { receivableService, type ReceivableSummary } from '../services/receivableService';
 import { db } from '../db/database';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import { useAuthStore } from '../stores/authStore';
 import { formatRupiah, formatTanggalWita } from '../utils/format';
 import type { Account } from '../db/types';
@@ -203,6 +204,10 @@ async function loadData() {
 }
 
 onMounted(async () => {
+  await loadData();
+});
+
+watch(remoteSyncRevision, async () => {
   await loadData();
 });
 </script>

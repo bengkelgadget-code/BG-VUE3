@@ -57,10 +57,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import AppScaffold from '../components/AppScaffold.vue';
 import EmptyState from '../components/EmptyState.vue';
 import { db } from '../db/database';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import { feeRuleService } from '../services/feeRuleService';
 import { formatRupiah } from '../utils/format';
 import { compareFeeRules } from '../utils/productSort';
@@ -80,6 +81,10 @@ interface GroupedRule {
 const allRules = ref<AdminFeeRule[]>([]);
 
 onMounted(async () => {
+  await loadData();
+});
+
+watch(remoteSyncRevision, async () => {
   await loadData();
 });
 

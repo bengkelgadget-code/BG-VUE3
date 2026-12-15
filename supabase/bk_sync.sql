@@ -19,3 +19,6 @@ create policy "anon kelola sync" on public.bk_sync
 
 create index if not exists bk_sync_updated_at_idx
   on public.bk_sync (updated_at desc);
+
+-- Aktifkan Realtime agar perubahan antar-HP langsung memicu sinkronisasi otomatis (b40)
+alter publication supabase_realtime add table public.bk_sync;

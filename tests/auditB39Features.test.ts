@@ -103,20 +103,18 @@ describe('Audit b39 Features: Enter/Tab Auto-Pilih Dropdown Search (Semua Role)'
   });
 
   // ==========================================================================
-  // TUGAS 4 — Sinkronisasi Versi & Build Number b39
+  // TUGAS 4 — Sinkronisasi Versi & Build Number (>= b39)
   // ==========================================================================
-  describe('Tugas 4: Verifikasi Versi Aplikasi & Build Number b39', () => {
-    it('version.json dan constants.ts sinkron: APP_VERSION === "0.2.0-b39", APP_BUILD === 39', () => {
+  describe('Tugas 4: Verifikasi Versi Aplikasi & Build Number >= b39', () => {
+    it('version.json dan constants.ts sinkron: APP_VERSION === version_name, APP_BUILD === version_code, dan berakhiran -b{APP_BUILD}', () => {
       const versionJsonPath = path.resolve(process.cwd(), 'version.json');
       const versionJson = JSON.parse(fs.readFileSync(versionJsonPath, 'utf8'));
 
-      expect(APP_VERSION).toBe('0.2.0-b39');
-      expect(APP_BUILD).toBe(39);
-      expect(versionJson.version_name).toBe('0.2.0-b39');
-      expect(versionJson.version_code).toBe(39);
-      expect(versionJson.min_apk_version_code).toBe(18);
       expect(APP_VERSION).toBe(versionJson.version_name);
       expect(APP_BUILD).toBe(versionJson.version_code);
+      expect(APP_VERSION).toMatch(new RegExp(`-b${APP_BUILD}$`));
+      expect(APP_BUILD).toBeGreaterThanOrEqual(39);
+      expect(versionJson.min_apk_version_code).toBe(18);
     });
   });
 

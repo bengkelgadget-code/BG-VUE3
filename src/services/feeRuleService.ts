@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database';
 import type { AdminFeeRule, NewAdminFeeRule } from '../db/types';
 import { AppError } from '../core/errors';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export type FeeType = 'tetap' | 'persentase';
 
@@ -140,6 +141,7 @@ export class FeeRuleService {
     };
 
     await db.adminFeeRules.add(record);
+    supabaseSyncService.scheduleSync('master');
     return id;
   }
 
@@ -196,6 +198,7 @@ export class FeeRuleService {
     }));
 
     await db.adminFeeRules.bulkAdd(records);
+    supabaseSyncService.scheduleSync('master');
     return groupId;
   }
 
@@ -223,6 +226,7 @@ export class FeeRuleService {
       ...patch,
       updatedAt: Date.now(),
     });
+    supabaseSyncService.scheduleSync('master');
   }
 
   /**
@@ -233,6 +237,7 @@ export class FeeRuleService {
       isActive: false,
       updatedAt: Date.now(),
     });
+    supabaseSyncService.scheduleSync('master');
   }
 
   /**
@@ -246,6 +251,7 @@ export class FeeRuleService {
         await db.adminFeeRules.update(r.id, { isActive: false, updatedAt: now });
       }
     });
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async listRules(params?: { layanan?: string; activeOnly?: boolean }): Promise<AdminFeeRule[]> {

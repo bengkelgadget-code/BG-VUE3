@@ -236,6 +236,7 @@ import { db } from '../db/database';
 import { accountService } from '../services/accountService';
 import { reportService } from '../services/reportService';
 import { compareAccounts } from '../utils/productSort';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import type { Account, Shift, Transaction } from '../db/types';
 
 const router = useRouter();
@@ -335,6 +336,11 @@ watch(
     }
   }
 );
+
+// Segarkan otomatis saat ada data baru masuk dari sinkronisasi cloud
+watch(remoteSyncRevision, async () => {
+  await loadHomeData();
+});
 </script>
 
 <style scoped>

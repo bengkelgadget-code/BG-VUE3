@@ -211,12 +211,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ChevronRight, Search, X, RefreshCw } from 'lucide-vue-next';
 import AppScaffold from '../components/AppScaffold.vue';
 import EmptyState from '../components/EmptyState.vue';
 import { db } from '../db/database';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import { formatRupiah, formatTanggalWita } from '../utils/format';
 import { productService } from '../services/productService';
 import { catalogService } from '../services/catalogService';
@@ -273,6 +274,10 @@ const categories = [
 onMounted(async () => {
   await loadData();
   await checkAndAutoSync();
+});
+
+watch(remoteSyncRevision, async () => {
+  await loadData();
 });
 
 async function loadData() {

@@ -71,12 +71,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, watch, onMounted } from 'vue';
 import AppScaffold from '../components/AppScaffold.vue';
 import EmptyState from '../components/EmptyState.vue';
 import { db } from '../db/database';
 import { useAuthStore } from '../stores/authStore';
 import { formatRupiah, formatTanggalWita } from '../utils/format';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import type { Shift } from '../db/types';
 
 const authStore = useAuthStore();
@@ -84,6 +85,10 @@ const activeShift = ref<Shift | null>(null);
 const shifts = ref<Shift[]>([]);
 
 onMounted(async () => {
+  await loadData();
+});
+
+watch(remoteSyncRevision, async () => {
   await loadData();
 });
 

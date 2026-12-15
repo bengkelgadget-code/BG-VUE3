@@ -221,11 +221,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, watch, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ArrowLeft, Plus } from 'lucide-vue-next';
 import AppScaffold from '../components/AppScaffold.vue';
 import { useAuthStore } from '../stores/authStore';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import { authService } from '../services/authService';
 import type { User, UserRole } from '../db/types';
 import SearchableSelect from '../components/SearchableSelect.vue';
@@ -430,6 +431,12 @@ onMounted(async () => {
     return;
   }
   await loadUsers();
+});
+
+watch(remoteSyncRevision, async () => {
+  if (authStore.isOwner) {
+    await loadUsers();
+  }
 });
 </script>
 

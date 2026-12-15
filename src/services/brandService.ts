@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database';
 import type { Brand } from '../db/types';
 import { AppError } from '../core/errors';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export const PROVIDER_CATEGORIES: readonly string[] = [
   'pulsa',
@@ -86,6 +87,7 @@ export class BrandService {
         updatedAt: now,
       });
 
+      supabaseSyncService.scheduleSync('master');
       return {
         ...found,
         categories: updatedCats,
@@ -94,14 +96,17 @@ export class BrandService {
     }
 
     // Brand baru sama sekali
+    const now = Date.now();
     const brand: Brand = {
       id: uuidv4(),
       name: trimmed,
       categories: [category],
-      createdAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
     };
 
     await db.brands.add(brand);
+    supabaseSyncService.scheduleSync('master');
     return brand;
   }
 
@@ -143,6 +148,7 @@ export class BrandService {
         updatedAt: now,
       });
 
+      supabaseSyncService.scheduleSync('master');
       return {
         ...found,
         categories: updatedCats,
@@ -150,14 +156,17 @@ export class BrandService {
       };
     }
 
+    const now = Date.now();
     const brand: Brand = {
       id: uuidv4(),
       name: trimmed,
       categories: [category],
-      createdAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
     };
 
     await db.brands.add(brand);
+    supabaseSyncService.scheduleSync('master');
     return brand;
   }
 
@@ -171,6 +180,8 @@ export class BrandService {
       throw new AppError('Brand tidak ditemukan.');
     }
     await db.brands.delete(id);
+    supabaseSyncService.recordDelete('brands', id);
+    supabaseSyncService.scheduleSync('master');
   }
 }
 

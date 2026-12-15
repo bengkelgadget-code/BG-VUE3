@@ -4,6 +4,7 @@ import type { Shift } from '../db/types';
 import { AppError } from '../core/errors';
 import { accountService } from './accountService';
 import { authService } from './authService';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export interface ShiftSummary {
   shiftId: string;
@@ -47,6 +48,7 @@ export class ShiftService {
       kasAwalFisik: params.kasAwalFisik,
       status: 'open',
       note: params.note?.trim(),
+      updatedAt: now,
     };
 
     await db.shifts.add(record);
@@ -61,6 +63,7 @@ export class ShiftService {
       createdAt: now,
     });
 
+    supabaseSyncService.scheduleSync('transaction');
     return id;
   }
 
@@ -141,6 +144,7 @@ export class ShiftService {
         selisih: cleanSelisih,
         penjelasanSelisih: cleanPenjelasanSelisih,
         status: 'closed',
+        updatedAt: now,
       });
 
       await db.auditLogs.add({
@@ -153,6 +157,8 @@ export class ShiftService {
         createdAt: now,
       });
     });
+
+    supabaseSyncService.scheduleSync('transaction');
 
     try {
       return await this.getSummary(params.shiftId);
@@ -244,10 +250,12 @@ export class ShiftService {
         status: handoverStatus,
         note: params.note,
         createdAt: now,
+        updatedAt: now,
       });
 
       await db.shifts.update(params.shiftId, {
         status: handoverStatus === 'pending_owner' ? 'pending_owner' : 'handed_over',
+        updatedAt: now,
       });
 
       // Jika serah terima selesai (dalam batas toleransi), otomatis buka shift baru untuk petugas penerima
@@ -267,6 +275,7 @@ export class ShiftService {
             kasAwalFisik: kasFisik,
             status: 'open',
             note: `Dibuka otomatis dari serah terima shift ${shift.id.substring(0, 8)}`,
+            updatedAt: now,
           });
         }
       }
@@ -282,6 +291,7 @@ export class ShiftService {
       });
     });
 
+    supabaseSyncService.scheduleSync('transaction');
     return { handoverId, status: handoverStatus };
   }
 
@@ -298,8 +308,8 @@ export class ShiftService {
 
     const now = Date.now();
     await db.transaction('rw', [db.shifts, db.shiftHandovers, db.auditLogs, db.accounts, db.accountLedger], async () => {
-      await db.shiftHandovers.update(handoverId, { status: 'done' });
-      await db.shifts.update(handover.shiftId, { status: 'handed_over' });
+      await db.shiftHandovers.update(handoverId, { status: 'done', updatedAt: now });
+      await db.shifts.update(handover.shiftId, { status: 'handed_over', updatedAt: now });
 
       // Buka shift penerima
       const existingActive = await db.shifts.where({ userId: handover.toUserId, status: 'open' }).first();
@@ -318,6 +328,7 @@ export class ShiftService {
           kasAwalFisik: kasFisik,
           status: 'open',
           note: `Disetujui Owner dari serah terima shift ${handover.shiftId.substring(0, 8)}`,
+          updatedAt: now,
         });
       }
 
@@ -331,6 +342,8 @@ export class ShiftService {
         createdAt: now,
       });
     });
+
+    supabaseSyncService.scheduleSync('transaction');
   }
 
   public async getActiveShift(userId: string): Promise<Shift | undefined> {

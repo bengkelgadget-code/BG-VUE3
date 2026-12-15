@@ -3,6 +3,7 @@ import { db } from '../db/database';
 import type { Customer, NewCustomer } from '../db/types';
 import { AppError } from '../core/errors';
 import { authService } from './authService';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export class CustomerService {
   private async checkAdminAccess(actorUserId: string): Promise<void> {
@@ -31,9 +32,11 @@ export class CustomerService {
       balanceHutang: 0,
       isActive: customer.isActive ?? true,
       createdAt: now,
+      updatedAt: now,
     };
 
     await db.customers.add(record);
+    supabaseSyncService.scheduleSync('master');
     return id;
   }
 
@@ -52,7 +55,9 @@ export class CustomerService {
     await db.customers.update(id, {
       ...patch,
       name: patch.name !== undefined ? patch.name.trim() : existing.name,
+      updatedAt: Date.now(),
     });
+    supabaseSyncService.scheduleSync('master');
   }
 
   /**
@@ -73,6 +78,8 @@ export class CustomerService {
     }
 
     await db.customers.delete(id);
+    supabaseSyncService.recordDelete('customers', id);
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async listCustomers(params?: { query?: string }): Promise<Customer[]> {

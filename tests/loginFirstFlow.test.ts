@@ -11,20 +11,23 @@ import { AppError } from '../src/core/errors';
 import { waitFor } from './helpers/testUtils';
 
 /**
- * Alur login-awal (b21): halaman pertama adalah Login, bukan SetupOwner.
- * Di HP baru user bisa login (akun dipulihkan dari cloud) tanpa dipaksa
- * membuat akun baru setiap pindah HP. Buat Akun hanya lewat tautan di
- * bagian bawah halaman Login bila memang belum punya akun.
+ * Alur login-awal (b21 & b40): halaman pertama adalah Login, bukan SetupOwner.
+ * Di HP baru (user kosong), LoginView otomatis menarik data dari cloud di belakang layar
+ * tanpa tombol Pulihkan Akun. Bila cloud kosong/offline, tetap tampil tautan Buat Akun.
  */
-describe('Login Awal & Pulihkan Akun (b21)', () => {
+describe('Login Awal & Sync Otomatis Tanpa Tombol (b21 & b40)', () => {
   beforeEach(async () => {
     setActivePinia(createPinia());
     await db.users.clear();
     localStorage.clear();
+    supabaseSyncService.stopAutoSync();
+    supabaseSyncService.setCustomClient(null);
     vi.restoreAllMocks();
   });
 
   afterEach(async () => {
+    supabaseSyncService.stopAutoSync();
+    supabaseSyncService.setCustomClient(null);
     await flushPromises();
     await new Promise((resolve) => setTimeout(resolve, 50));
     await flushPromises();
@@ -55,7 +58,6 @@ describe('Login Awal & Pulihkan Akun (b21)', () => {
   it('guard: bila sudah ada user, /setup-owner dialihkan ke Home', async () => {
     await authService.createOwner('Budi Owner', '123456');
 
-    // Pindah dulu ke /login supaya push ke /setup-owner bukan navigasi duplikat
     await router.push('/login');
     await router.isReady();
 
@@ -64,7 +66,16 @@ describe('Login Awal & Pulihkan Akun (b21)', () => {
     expect(router.currentRoute.value.name).toBe('Home');
   });
 
-  it('LoginView: tanpa user, tidak dialihkan ke setup; tampil tombol Pulihkan & tautan Buat Akun', async () => {
+  it('LoginView: tanpa user dan cloud kosong, tidak ada tombol Pulihkan Akun, tampil tautan Buat Akun', async () => {
+    vi.spyOn(supabaseSyncService, 'syncNow').mockResolvedValue({
+      pulled: 0,
+      deletedLocally: 0,
+      pushed: 0,
+      tombstoned: 0,
+      revived: 0,
+      at: Date.now(),
+    });
+
     await router.push('/login');
     await router.isReady();
 
@@ -75,38 +86,21 @@ describe('Login Awal & Pulihkan Akun (b21)', () => {
     });
 
     await waitFor(() => {
-      expect(wrapper.find('[data-testid="btn-restore-cloud"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="link-create-account"]').exists()).toBe(true);
     });
 
-    // Tetap di halaman Login — tidak dilempar ke /setup-owner
     expect(router.currentRoute.value.name).toBe('Login');
-    // Form login tidak tampil karena belum ada petugas lokal
     expect(wrapper.find('.login-form').exists()).toBe(false);
-    // Fasilitas pulihkan + buat akun tampil
-    expect(wrapper.find('[data-testid="btn-restore-cloud"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="link-create-account"]').exists()).toBe(true);
+    // Tombol Pulihkan Akun dihapus di b40
+    expect(wrapper.find('[data-testid="btn-restore-cloud"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="link-create-account"]').attributes('href')).toBe(
       '/setup-owner'
     );
     wrapper.unmount();
   });
 
-  it('LoginView: Pulihkan Akun dari Cloud berhasil -> form login muncul dengan akun yang dipulihkan', async () => {
-    await router.push('/login');
-    await router.isReady();
-
-    const wrapper = mount(LoginView, {
-      global: {
-        plugins: [router],
-      },
-    });
-
-    await waitFor(() => {
-      expect(wrapper.find('[data-testid="btn-restore-cloud"]').exists()).toBe(true);
-    });
-
-    // Simulasi pull dari cloud: satu akun Owner masuk ke Dexie lokal
-    vi.spyOn(supabaseSyncService, 'pullAll').mockImplementation(async () => {
+  it('LoginView: HP baru -> tarik data cloud otomatis saat dibuka -> form login langsung muncul tanpa klik tombol', async () => {
+    const syncSpy = vi.spyOn(supabaseSyncService, 'syncNow').mockImplementation(async () => {
       await db.users.add({
         id: 'owner-cloud',
         name: 'Budi Owner',
@@ -115,57 +109,34 @@ describe('Login Awal & Pulihkan Akun (b21)', () => {
         isActive: true,
         createdAt: Date.now(),
       });
-      return { pulled: 1, at: Date.now() };
+      return { pulled: 1, deletedLocally: 0, pushed: 0, tombstoned: 0, revived: 0, at: Date.now() };
     });
 
-    await wrapper.find('[data-testid="btn-restore-cloud"]').trigger('click');
+    await router.push('/login');
+    await router.isReady();
 
-    // Polling helper waitFor: tunggu sampai restore-success muncul dan memuat pesan sukses
-    await waitFor(() => {
-      const successBanner = wrapper.find('[data-testid="restore-success"]');
-      expect(successBanner.exists()).toBe(true);
-      expect(successBanner.text()).toContain('berhasil dipulihkan');
+    const wrapper = mount(LoginView, {
+      global: {
+        plugins: [router],
+      },
     });
 
-    // Form login kini tampil dengan akun yang dipulihkan
+    // Tidak ada tombol apa pun yang diklik -> form login langsung muncul dengan akun cloud
     await waitFor(() => {
       expect(wrapper.find('.login-form').exists()).toBe(true);
       expect(wrapper.html()).toContain('Budi Owner');
     });
+
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-testid="btn-restore-cloud"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it('LoginView: Pulihkan gagal (offline) -> pesan error tampil, tetap di halaman Login', async () => {
-    await router.push('/login');
-    await router.isReady();
-
-    const wrapper = mount(LoginView, {
-      global: {
-        plugins: [router],
-      },
-    });
-
-    await waitFor(() => {
-      expect(wrapper.find('[data-testid="btn-restore-cloud"]').exists()).toBe(true);
-    });
-
-    vi.spyOn(supabaseSyncService, 'pullAll').mockRejectedValue(
+  it('LoginView: sync awal gagal (offline) -> tidak crash, tetap tampil tautan Buat Akun di Login', async () => {
+    vi.spyOn(supabaseSyncService, 'syncNow').mockRejectedValue(
       new AppError('Gagal sinkronisasi: offline')
     );
 
-    await wrapper.find('[data-testid="btn-restore-cloud"]').trigger('click');
-
-    await waitFor(() => {
-      const errorBanner = wrapper.find('[data-testid="restore-error"]');
-      expect(errorBanner.exists()).toBe(true);
-      expect(errorBanner.text()).toContain('offline');
-    });
-    expect(wrapper.find('.login-form').exists()).toBe(false);
-    expect(router.currentRoute.value.name).toBe('Login');
-    wrapper.unmount();
-  });
-
-  it('LoginView: pull berhasil tapi cloud kosong -> disarankan buat akun baru', async () => {
     await router.push('/login');
     await router.isReady();
 
@@ -176,19 +147,12 @@ describe('Login Awal & Pulihkan Akun (b21)', () => {
     });
 
     await waitFor(() => {
-      expect(wrapper.find('[data-testid="btn-restore-cloud"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="link-create-account"]').exists()).toBe(true);
     });
 
-    vi.spyOn(supabaseSyncService, 'pullAll').mockResolvedValue({ pulled: 0, at: Date.now() });
-
-    await wrapper.find('[data-testid="btn-restore-cloud"]').trigger('click');
-
-    await waitFor(() => {
-      const errorBanner = wrapper.find('[data-testid="restore-error"]');
-      expect(errorBanner.exists()).toBe(true);
-      expect(errorBanner.text()).toContain('Tidak ada data akun di cloud');
-    });
-    expect(wrapper.find('[data-testid="link-create-account"]').exists()).toBe(true);
+    expect(wrapper.find('.login-form').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="btn-restore-cloud"]').exists()).toBe(false);
+    expect(router.currentRoute.value.name).toBe('Login');
     wrapper.unmount();
   });
 });

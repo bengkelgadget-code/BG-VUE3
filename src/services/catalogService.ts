@@ -5,6 +5,7 @@ import type { ProductCatalogEntry, ProductCategory } from '../db/types';
 import { AppError } from '../core/errors';
 import { authService } from './authService';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config/supabase';
+import { supabaseSyncService } from './supabaseSyncService';
 
 /**
  * ID mitra "Bengkel Gadget" di database Server Pulsa.
@@ -314,6 +315,7 @@ export class CatalogService {
       createdAt: now,
     });
 
+    supabaseSyncService.scheduleSync('master');
     return { added, updated, deactivated, localUpdated, syncedAt: now, mitraResolved, notice };
   }
 

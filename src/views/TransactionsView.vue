@@ -103,7 +103,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import AppScaffold from '../components/AppScaffold.vue';
 import EmptyState from '../components/EmptyState.vue';
@@ -113,6 +113,7 @@ import type { Transaction } from '../db/types';
 import { formatRupiah, formatTanggalWita } from '../utils/format';
 import { getTodayWitaString, getWitaDateString } from '../utils/datePeriod';
 import { layananByGroup } from '../core/layanan';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import SearchableSelect from '../components/SearchableSelect.vue';
 
 const router = useRouter();
@@ -157,6 +158,10 @@ const filterSelectOptions = computed(() => [
 ]);
 
 onMounted(async () => {
+  await loadData();
+});
+
+watch(remoteSyncRevision, async () => {
   await loadData();
 });
 

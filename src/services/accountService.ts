@@ -3,6 +3,7 @@ import { db } from '../db/database';
 import type { Account, AccountLedger } from '../db/types';
 import { AppError } from '../core/errors';
 import { authService } from './authService';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export class AccountService {
   /**
@@ -43,6 +44,7 @@ export class AccountService {
     };
 
     await db.accounts.add(account);
+    supabaseSyncService.scheduleSync('master');
     return id;
   }
 
@@ -67,6 +69,7 @@ export class AccountService {
       ...patch,
       updatedAt: Date.now(),
     });
+    supabaseSyncService.scheduleSync('master');
   }
 
   /**
@@ -82,6 +85,8 @@ export class AccountService {
       throw new AppError(`Tidak dapat menghapus akun yang memiliki riwayat ${totalCount} transaksi/mutasi.`);
     }
     await db.accounts.delete(id);
+    supabaseSyncService.recordDelete('accounts', id);
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async getAccounts(params?: { activeOnly?: boolean }): Promise<Account[]> {
@@ -186,6 +191,8 @@ export class AccountService {
         createdAt: now,
       });
     });
+
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async getLedger(

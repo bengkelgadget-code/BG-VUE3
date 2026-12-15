@@ -4,6 +4,7 @@ import type { Product, NewProduct, ProductCatalogEntry } from '../db/types';
 import { AppError } from '../core/errors';
 import { authService } from './authService';
 import { brandService } from './brandService';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export class ProductService {
   private async checkAdminAccess(actorUserId: string): Promise<void> {
@@ -68,6 +69,7 @@ export class ProductService {
       createdAt: now,
     });
 
+    supabaseSyncService.scheduleSync('master');
     return id;
   }
 
@@ -265,6 +267,8 @@ export class ProductService {
         createdAt: now,
       });
     }
+
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async deleteProduct(id: string, opts: { actorUserId: string }): Promise<void> {
@@ -276,6 +280,7 @@ export class ProductService {
     }
 
     await db.products.delete(id);
+    supabaseSyncService.recordDelete('products', id);
 
     await db.auditLogs.add({
       id: uuidv4(),
@@ -286,6 +291,8 @@ export class ProductService {
       detail: JSON.stringify({ name: existing.name, category: existing.category }),
       createdAt: Date.now(),
     });
+
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async deactivateProduct(id: string, opts: { actorUserId: string }): Promise<void> {
@@ -310,6 +317,8 @@ export class ProductService {
       detail: JSON.stringify({ name: existing.name, category: existing.category }),
       createdAt: Date.now(),
     });
+
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async activateProduct(id: string, opts: { actorUserId: string }): Promise<void> {
@@ -334,6 +343,8 @@ export class ProductService {
       detail: JSON.stringify({ name: existing.name, category: existing.category }),
       createdAt: Date.now(),
     });
+
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async listProducts(params?: {

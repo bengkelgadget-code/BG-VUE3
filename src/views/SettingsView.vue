@@ -122,56 +122,6 @@
         </div>
       </div>
 
-      <!-- Section Sinkronisasi Supabase (Owner/Admin Saja) (b9/b14) -->
-      <div v-if="authStore.isAdmin" class="settings-card">
-        <h3 class="card-title">Sinkronisasi Supabase</h3>
-        <p class="section-desc">Data tersimpan di database Supabase supaya aman walau aplikasi di-install ulang.</p>
-
-        <div class="sync-status-box" data-testid="sync-status">
-          {{ syncStatusText }}
-        </div>
-
-        <div class="action-buttons-list">
-          <button
-            type="button"
-            class="btn-action-outline"
-            data-testid="sync-now"
-            :disabled="isSyncing"
-            @click="handleSyncNow"
-          >
-            {{ isSyncing ? '⏳ Menyinkronkan...' : '☁️ Sinkronkan Sekarang' }}
-          </button>
-          <button
-            type="button"
-            class="btn-action-danger"
-            data-testid="sync-pull"
-            :disabled="isSyncing"
-            @click="handleSyncPull"
-          >
-            📥 Tarik Data dari Cloud
-          </button>
-          <button
-            type="button"
-            class="btn-action-outline"
-            data-testid="sync-test-connection"
-            :disabled="isSyncing"
-            @click="handleTestConnection"
-          >
-            🔌 Test Koneksi
-          </button>
-        </div>
-
-        <label class="sync-auto-toggle-row">
-          <input
-            type="checkbox"
-            :checked="settingsStore.cloudAutoSync !== false"
-            data-testid="sync-auto-toggle"
-            @change="handleToggleAutoSync"
-          />
-          <span>Sinkronisasi otomatis</span>
-        </label>
-      </div>
-
       <!-- Section Tampilan Tema -->
       <div class="settings-card">
         <h3 class="card-title">Tema Tampilan</h3>
@@ -243,7 +193,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { RefreshCw } from 'lucide-vue-next';
 import AppScaffold from '../components/AppScaffold.vue';
@@ -254,8 +204,6 @@ import { backupService } from '../services/backupService';
 import { authService } from '../services/authService';
 import { liveUpdateService, type ApkUpdate } from '../services/liveUpdateService';
 import { APP_VERSION, APP_BUILD } from '../core/constants';
-import { supabaseSyncService } from '../services/supabaseSyncService';
-import { formatTanggalWita } from '../utils/format';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -418,72 +366,10 @@ async function handleFileRestore(e: Event) {
   };
   reader.readAsText(file);
 }
-// --- Sinkronisasi Supabase (b9) ---
-const isSyncing = ref(false);
-const lastSyncTime = ref<number | null>(null);
-
-const syncStatusText = computed(() => {
-  if (!lastSyncTime.value) {
-    return 'Terhubung ke database Server Pulsa. Sinkron terakhir: belum pernah';
-  }
-  return `Terhubung ke database Server Pulsa. Sinkron terakhir: ${formatTanggalWita(lastSyncTime.value)}`;
-});
 
 onMounted(async () => {
   await settingsStore.loadSettings();
-  if (typeof localStorage !== 'undefined') {
-    const val = localStorage.getItem('buku_konter_sync_last_at');
-    if (val) lastSyncTime.value = Number(val);
-  }
 });
-
-async function handleSyncNow() {
-  isSyncing.value = true;
-  try {
-    const res = await supabaseSyncService.pushAll();
-    lastSyncTime.value = res.at;
-    showSuccess(`Sinkronisasi berhasil! ${res.pushed} data diunggah.`);
-  } catch (err: unknown) {
-    showError(err instanceof Error ? err.message : 'Gagal sinkronisasi data.');
-  } finally {
-    isSyncing.value = false;
-  }
-}
-
-async function handleSyncPull() {
-  const ok = window.confirm(
-    'PERINGATAN: Menarik data dari cloud akan MENIMPA seluruh data di HP ini dengan data dari Supabase. Lanjutkan?'
-  );
-  if (!ok) return;
-
-  isSyncing.value = true;
-  try {
-    const res = await supabaseSyncService.pullAll();
-    lastSyncTime.value = res.at;
-    showSuccess(`Data cloud berhasil ditarik! ${res.pulled} data dipulihkan.`);
-  } catch (err: unknown) {
-    showError(err instanceof Error ? err.message : 'Gagal menarik data dari cloud.');
-  } finally {
-    isSyncing.value = false;
-  }
-}
-
-async function handleTestConnection() {
-  isSyncing.value = true;
-  try {
-    await supabaseSyncService.testConnection();
-    showSuccess('Koneksi OK');
-  } catch (err: unknown) {
-    showError(err instanceof Error ? err.message : 'Koneksi gagal.');
-  } finally {
-    isSyncing.value = false;
-  }
-}
-
-async function handleToggleAutoSync(e: Event) {
-  const checked = (e.target as HTMLInputElement).checked;
-  await settingsStore.setCloudAutoSync(checked);
-}
 </script>
 
 <style scoped>
@@ -776,26 +662,5 @@ async function handleToggleAutoSync(e: Event) {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
-}
-.sync-status-box {
-  background: var(--surface-card-subtle);
-  border: 1px solid var(--border-color);
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  margin-bottom: 12px;
-  color: var(--text-main);
-  line-height: 1.4;
-}
-
-.sync-auto-toggle-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  font-size: 13px;
-  color: var(--text-main);
-  cursor: pointer;
-  user-select: none;
 }
 </style>

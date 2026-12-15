@@ -63,11 +63,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import AppScaffold from '../components/AppScaffold.vue';
 import EmptyState from '../components/EmptyState.vue';
 import { db } from '../db/database';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import { accountService } from '../services/accountService';
 import { useAuthStore } from '../stores/authStore';
 import { formatRupiah } from '../utils/format';
@@ -115,6 +116,10 @@ const groupedAccounts = computed(() => {
 });
 
 onMounted(async () => {
+  await loadData();
+});
+
+watch(remoteSyncRevision, async () => {
   await loadData();
 });
 

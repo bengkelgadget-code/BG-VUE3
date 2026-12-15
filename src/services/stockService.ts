@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database';
 import { AppError } from '../core/errors';
 import { authService } from './authService';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export class StockService {
   /**
@@ -114,6 +115,8 @@ export class StockService {
         });
       }
     }
+
+    supabaseSyncService.scheduleSync('master');
   }
 }
 

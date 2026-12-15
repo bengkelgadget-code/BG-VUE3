@@ -118,10 +118,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppScaffold from '../components/AppScaffold.vue';
 import { db } from '../db/database';
+import { remoteSyncRevision } from '../services/supabaseSyncService';
 import { accountService } from '../services/accountService';
 import { useAuthStore } from '../stores/authStore';
 import { formatRupiah, formatTanggalWita, parseRupiah } from '../utils/format';
@@ -156,6 +157,10 @@ function onTargetBalanceInput(e: Event) {
 }
 
 onMounted(async () => {
+  await loadData();
+});
+
+watch(remoteSyncRevision, async () => {
   await loadData();
 });
 

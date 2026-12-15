@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database';
 import type { User, UserRole } from '../db/types';
 import { AppError } from '../core/errors';
+import { supabaseSyncService } from './supabaseSyncService';
 
 export class AuthServiceImpl {
   private currentActiveUser: User | null = null;
@@ -38,7 +39,8 @@ export class AuthServiceImpl {
       throw new AppError('Pengguna tidak ditemukan');
     }
     const pinHash = await this.hashPin(pin);
-    await db.users.update(userId, { pinHash });
+    await db.users.update(userId, { pinHash, updatedAt: Date.now() });
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async verifyPin(userId: string, pin: string): Promise<boolean> {
@@ -85,6 +87,7 @@ export class AuthServiceImpl {
       pinHash,
       isActive: true,
       createdAt: now,
+      updatedAt: now,
     };
 
     await db.transaction('rw', [db.users, db.auditLogs], async () => {
@@ -105,6 +108,7 @@ export class AuthServiceImpl {
       localStorage.setItem(this.SESSION_KEY, owner.id);
     }
 
+    supabaseSyncService.scheduleSync('master');
     return owner;
   }
 
@@ -152,8 +156,9 @@ export class AuthServiceImpl {
       throw new AppError('PIN baru minimal 4 angka.');
     }
 
+    const now = Date.now();
     const newHash = await this.hashPin(trimmedNew);
-    await db.users.update(userId, { pinHash: newHash });
+    await db.users.update(userId, { pinHash: newHash, updatedAt: now });
 
     await db.auditLogs.add({
       id: uuidv4(),
@@ -162,8 +167,10 @@ export class AuthServiceImpl {
       entityType: 'user',
       entityId: userId,
       detail: JSON.stringify({ action: 'ubah_pin' }),
-      createdAt: Date.now(),
+      createdAt: now,
     });
+
+    supabaseSyncService.scheduleSync('master');
   }
 
   public async logout(): Promise<void> {
@@ -188,6 +195,26 @@ export class AuthServiceImpl {
       }
     }
     return undefined;
+  }
+
+  public async refreshCurrentUser(): Promise<void> {
+    const savedId =
+      this.currentActiveUser?.id ||
+      (typeof localStorage !== 'undefined' ? localStorage.getItem(this.SESSION_KEY) : null);
+    if (!savedId) return;
+    const fresh = await db.users.get(savedId);
+    if (fresh && fresh.isActive) {
+      this.currentActiveUser = fresh;
+    } else if (this.currentActiveUser) {
+      // Hanya reset bila tabel users sudah memiliki data dan user memang dihapus/dinonaktifkan
+      const anyUser = await db.users.count();
+      if (anyUser > 0) {
+        this.currentActiveUser = null;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(this.SESSION_KEY);
+        }
+      }
+    }
   }
 
   public canManageMaster(role: UserRole): boolean {
@@ -244,6 +271,7 @@ export class AuthServiceImpl {
       pinHash,
       isActive: true,
       createdAt: now,
+      updatedAt: now,
     };
 
     await db.transaction('rw', [db.users, db.auditLogs], async () => {
@@ -259,6 +287,7 @@ export class AuthServiceImpl {
       });
     });
 
+    supabaseSyncService.scheduleSync('master');
     return newUser;
   }
 
@@ -303,6 +332,7 @@ export class AuthServiceImpl {
     }
 
     const now = Date.now();
+    updates.updatedAt = now;
     await db.transaction('rw', [db.users, db.auditLogs], async () => {
       await db.users.update(userId, updates);
       await db.auditLogs.add({
@@ -316,6 +346,7 @@ export class AuthServiceImpl {
       });
     });
 
+    supabaseSyncService.scheduleSync('master');
     const updated = await db.users.get(userId);
     return updated!;
   }
@@ -342,7 +373,7 @@ export class AuthServiceImpl {
 
     const now = Date.now();
     await db.transaction('rw', [db.users, db.auditLogs], async () => {
-      await db.users.update(userId, { isActive });
+      await db.users.update(userId, { isActive, updatedAt: now });
       await db.auditLogs.add({
         id: uuidv4(),
         actorUserId: currentUser.id,
@@ -354,6 +385,7 @@ export class AuthServiceImpl {
       });
     });
 
+    supabaseSyncService.scheduleSync('master');
     const updated = await db.users.get(userId);
     return updated!;
   }
@@ -382,7 +414,7 @@ export class AuthServiceImpl {
     const now = Date.now();
 
     await db.transaction('rw', [db.users, db.auditLogs], async () => {
-      await db.users.update(userId, { pinHash: newHash });
+      await db.users.update(userId, { pinHash: newHash, updatedAt: now });
       await db.auditLogs.add({
         id: uuidv4(),
         actorUserId: currentUser.id,
@@ -393,6 +425,8 @@ export class AuthServiceImpl {
         createdAt: now,
       });
     });
+
+    supabaseSyncService.scheduleSync('master');
   }
 
   /**

@@ -15,40 +15,37 @@ vi.mock('@supabase/supabase-js', async (importOriginal) => {
   };
 });
 
-describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
+describe('SupabaseSyncService (b9, b10, b40: Koneksi & Merge Aman Multi-HP)', () => {
   beforeEach(async () => {
     localStorage.clear();
     mockCreateClient.mockReset();
+    supabaseSyncService.stopAutoSync();
     supabaseSyncService.setCustomClient(null);
 
-    // Bersihkan semua tabel
     for (const table of SYNC_TABLES) {
       await (db as unknown as Record<string, { clear: () => Promise<void> }>)[table].clear();
     }
   });
 
   afterEach(() => {
+    supabaseSyncService.stopAutoSync();
     vi.restoreAllMocks();
   });
 
   describe('1. isConfigured & Resolusi Kredensial', () => {
     it('memakai kredensial built-in saat env kosong dan mengabaikan localStorage', () => {
-      // Mock import.meta.env kosong
       const originalUrl = import.meta.env.VITE_SUPABASE_URL;
       const originalKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
       const envRecord = import.meta.env as unknown as Record<string, string | undefined>;
       delete envRecord.VITE_SUPABASE_URL;
       delete envRecord.VITE_SUPABASE_ANON_KEY;
 
-      // isConfigured selalu true karena memakai kredensial built-in Server Pulsa
       expect(supabaseSyncService.isConfigured()).toBe(true);
 
-      // Pastikan localStorage tidak dibaca/berpengaruh lagi
       localStorage.setItem('supabase_catalog_url', 'https://ignore.me');
       localStorage.setItem('supabase_catalog_key', 'ignore-key');
       expect(supabaseSyncService.isConfigured()).toBe(true);
 
-      // Restore
       if (originalUrl) envRecord.VITE_SUPABASE_URL = originalUrl;
       if (originalKey) envRecord.VITE_SUPABASE_ANON_KEY = originalKey;
     });
@@ -63,7 +60,6 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
 
       expect(supabaseSyncService.isConfigured()).toBe(true);
 
-      // Restore
       if (originalUrl) envRecord.VITE_SUPABASE_URL = originalUrl;
       else delete envRecord.VITE_SUPABASE_URL;
       if (originalKey) envRecord.VITE_SUPABASE_ANON_KEY = originalKey;
@@ -96,7 +92,6 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
         { auth: { persistSession: false } }
       );
 
-      // Restore
       if (originalUrl) envRecord.VITE_SUPABASE_URL = originalUrl;
       if (originalKey) envRecord.VITE_SUPABASE_ANON_KEY = originalKey;
     });
@@ -128,7 +123,6 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
         { auth: { persistSession: false } }
       );
 
-      // Restore
       if (originalUrl) envRecord.VITE_SUPABASE_URL = originalUrl;
       else delete envRecord.VITE_SUPABASE_URL;
       if (originalKey) envRecord.VITE_SUPABASE_ANON_KEY = originalKey;
@@ -136,9 +130,8 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
     });
   });
 
-  describe('2. pushAll (Pengunggahan, Batching & Tombstone)', () => {
-    it('mengunggah data per tabel (14 tabel) dengan onConflict table_name,row_id dan melakukan tombstone', async () => {
-      // Isi data lokal di beberapa tabel
+  describe('2. pushAll (Pengunggahan, Batching & Tanpa Tombstone-by-Absence b40)', () => {
+    it('mengunggah data per tabel dengan onConflict table_name,row_id TANPA menghapus baris cloud yang tidak ada di lokal', async () => {
       await db.users.add({
         id: 'user-1',
         name: 'Owner',
@@ -165,13 +158,7 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
         data: Record<string, unknown>;
         deleted: boolean;
       }> = [];
-      const updatedTombstones: Array<{
-        updateData: { deleted: boolean; updated_at: string };
-        field: string;
-        val: unknown;
-        inField: string;
-        ids: string[];
-      }> = [];
+      const updateSpy = vi.fn();
 
       const mockClient = {
         from: vi.fn((table: string) => {
@@ -187,30 +174,7 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
               upsertedRecords.push(...records);
               return { error: null };
             }),
-            select: vi.fn((_cols: string) => ({
-              eq: vi.fn((field1: string, val1: unknown) => ({
-                eq: vi.fn((_field2: string, _val2: unknown) => ({
-                  range: vi.fn(async (from: number) => {
-                    // Simulasi data cloud yang ada untuk tombstone check (halaman 0)
-                    if (field1 === 'table_name' && val1 === 'brands' && from === 0) {
-                      return {
-                        data: [{ row_id: 'brand-1' }, { row_id: 'brand-deleted' }],
-                        error: null,
-                      };
-                    }
-                    return { data: [], error: null };
-                  }),
-                })),
-              })),
-            })),
-            update: vi.fn((updateData: { deleted: boolean; updated_at: string }) => ({
-              eq: vi.fn((field: string, val: unknown) => ({
-                in: vi.fn(async (inField: string, ids: string[]) => {
-                  updatedTombstones.push({ updateData, field, val, inField, ids });
-                  return { error: null };
-                }),
-              })),
-            })),
+            update: updateSpy,
           };
         }),
       } as unknown as SupabaseClient;
@@ -220,31 +184,19 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
       const result = await supabaseSyncService.pushAll();
 
       expect(result.pushed).toBe(3); // 1 user + 1 brand + 1 appSettings
-      expect(result.tombstoned).toBe(1); // brand-deleted di-tombstone
-      expect(result.at).toBeGreaterThan(0);
+      expect(result.tombstoned).toBe(0); // Tidak ada tombstone-by-absence!
+      expect(updateSpy).not.toHaveBeenCalled();
 
-      // Verifikasi record yang di-upsert
       const userUpsert = upsertedRecords.find((r) => r.table_name === 'users');
       expect(userUpsert).toBeDefined();
       expect(userUpsert?.row_id).toBe('user-1');
       expect(userUpsert?.deleted).toBe(false);
       expect(userUpsert?.data.name).toBe('Owner');
 
-      const brandUpsert = upsertedRecords.find((r) => r.table_name === 'brands');
-      expect(brandUpsert).toBeDefined();
-      expect(brandUpsert?.row_id).toBe('brand-1');
-
-      // Verifikasi tombstone
-      expect(updatedTombstones).toHaveLength(1);
-      expect(updatedTombstones[0]?.ids).toEqual(['brand-deleted']);
-      expect(updatedTombstones[0]?.updateData.deleted).toBe(true);
-
-      // Verifikasi timestamp tersimpan di localStorage
       expect(localStorage.getItem('buku_konter_sync_last_at')).toBe(String(result.at));
     });
 
     it('(a) Push dengan data >100 baris: buktikan batching 100 berjalan (250 baris -> 3 batch upsert)', async () => {
-      // Masukkan 250 transaksi ke db.transactions
       const txList: Transaction[] = [];
       for (let i = 1; i <= 250; i++) {
         txList.push({
@@ -275,13 +227,6 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
             batchSizes.push(records.length);
             return { error: null };
           }),
-          select: vi.fn(() => ({
-            eq: vi.fn(() => ({
-              eq: vi.fn(() => ({
-                range: vi.fn(async () => ({ data: [], error: null })),
-              })),
-            })),
-          })),
         })),
       } as unknown as SupabaseClient;
 
@@ -289,13 +234,10 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
 
       const res = await supabaseSyncService.pushAll();
       expect(res.pushed).toBe(250);
-
-      // Pastikan batching 100 berjalan: 100, 100, 50
       expect(batchSizes).toEqual([100, 100, 50]);
     });
 
     it('(b) Assert ke-14 tabel (termasuk brands) ikut diproses saat pushAll', async () => {
-      // Seed 1 baris di setiap tabel dari 14 tabel
       const now = Date.now();
       await db.users.add({ id: 'u1', name: 'U', role: 'owner', pinHash: 'h', isActive: true, createdAt: now });
       await db.accounts.add({ id: 'acc1', name: 'A', type: 'kas', initialBalance: 0, icon: 'Wallet', color: '#000', isActive: true, createdAt: now, updatedAt: now });
@@ -320,13 +262,6 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
             records.forEach((r) => tablesUpserted.add(r.table_name as string));
             return { error: null };
           }),
-          select: vi.fn(() => ({
-            eq: vi.fn(() => ({
-              eq: vi.fn(() => ({
-                range: vi.fn(async () => ({ data: [], error: null })),
-              })),
-            })),
-          })),
         })),
       } as unknown as SupabaseClient;
 
@@ -335,73 +270,20 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
       const res = await supabaseSyncService.pushAll();
       expect(res.pushed).toBe(14);
 
-      // Verifikasi ke-14 tabel semuanya ikut di-push
       for (const table of SYNC_TABLES) {
         expect(tablesUpserted.has(table)).toBe(true);
       }
       expect(tablesUpserted.has('brands')).toBe(true);
     });
-
-    it('Tombstone dengan paging .range(): membaca semua halaman cloud >1000 baris', async () => {
-      // Di lokal hanya ada 1 brand
-      await db.brands.add({ id: 'brand-keep', name: 'Brand Keep', createdAt: Date.now() });
-
-      const rangeCalls: Array<{ from: number; to: number }> = [];
-
-      // Cloud halaman 0 punya 1000 baris (brand-1 s/d brand-1000), halaman 1 punya 50 baris (brand-1001 s/d brand-1050)
-      const page0 = Array.from({ length: 1000 }, (_, i) => ({ row_id: `brand-${i + 1}` }));
-      const page1 = Array.from({ length: 50 }, (_, i) => ({ row_id: `brand-${i + 1001}` }));
-
-      const tombstonedIds: string[] = [];
-
-      const mockClient = {
-        from: vi.fn(() => ({
-          upsert: vi.fn(async () => ({ error: null })),
-          select: vi.fn(() => ({
-            eq: vi.fn((field: string, val: unknown) => ({
-              eq: vi.fn(() => ({
-                range: vi.fn(async (from: number, to: number) => {
-                  rangeCalls.push({ from, to });
-                  if (field === 'table_name' && val === 'brands') {
-                    if (from === 0) return { data: page0, error: null };
-                    if (from === 1000) return { data: page1, error: null };
-                  }
-                  return { data: [], error: null };
-                }),
-              })),
-            })),
-          })),
-          update: vi.fn(() => ({
-            eq: vi.fn(() => ({
-              in: vi.fn(async (_field: string, ids: string[]) => {
-                tombstonedIds.push(...ids);
-                return { error: null };
-              }),
-            })),
-          })),
-        })),
-      } as unknown as SupabaseClient;
-
-      supabaseSyncService.setCustomClient(mockClient);
-
-      const res = await supabaseSyncService.pushAll();
-      expect(res.tombstoned).toBe(1050);
-
-      // Pastikan range dipanggil 2 kali untuk tabel brands (0..999 dan 1000..1999)
-      const brandRangeCalls = rangeCalls.filter((r) => r.from === 0 || r.from === 1000);
-      expect(brandRangeCalls.length).toBeGreaterThanOrEqual(2);
-      expect(tombstonedIds).toHaveLength(1050);
-    });
   });
 
-  describe('3. pullAll (Penarikan Data & Penimpaan Atomik Dexie)', () => {
-    it('mengganti isi tabel lokal secara atomik dan mengabaikan tabel yang tidak dikenal (pulled hanya menghitung tabel valid)', async () => {
-      // Isi data awal yang akan tertimpa
+  describe('3. pullAll (Penarikan & Gabung Non-Destruktif b40)', () => {
+    it('menggabungkan data cloud tanpa menghapus baris lokal yang unik, dan mengabaikan tabel tidak dikenal', async () => {
       await db.users.add({
-        id: 'user-old',
-        name: 'Old User',
+        id: 'user-local-only',
+        name: 'Local Kasir',
         role: 'kasir',
-        pinHash: 'old',
+        pinHash: 'local',
         isActive: true,
         createdAt: 1000,
       });
@@ -410,6 +292,7 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
         {
           table_name: 'users',
           row_id: 'user-cloud-1',
+          deleted: false,
           data: {
             id: 'user-cloud-1',
             name: 'Cloud Owner',
@@ -422,6 +305,7 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
         {
           table_name: 'brands',
           row_id: 'brand-cloud-1',
+          deleted: false,
           data: {
             id: 'brand-cloud-1',
             name: 'Axis',
@@ -431,8 +315,9 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
         {
           table_name: 'appSettings',
           row_id: '1',
+          deleted: false,
           data: {
-            id: '1', // string dari jsonb
+            id: '1',
             theme: 'dark',
             shiftTolerance: 10000,
             biometricEnabled: true,
@@ -441,6 +326,7 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
         {
           table_name: 'tabel_masa_depan_tidak_dikenal',
           row_id: 'foo-1',
+          deleted: false,
           data: { id: 'foo-1', something: 'bar' },
         },
       ];
@@ -448,14 +334,12 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
       const mockClient = {
         from: vi.fn(() => ({
           select: vi.fn(() => ({
-            eq: vi.fn(() => ({
-              range: vi.fn(async (from: number) => {
-                if (from === 0) {
-                  return { data: cloudData, error: null };
-                }
-                return { data: [], error: null };
-              }),
-            })),
+            range: vi.fn(async (from: number) => {
+              if (from === 0) {
+                return { data: cloudData, error: null };
+              }
+              return { data: [], error: null };
+            }),
           })),
         })),
       } as unknown as SupabaseClient;
@@ -463,21 +347,18 @@ describe('SupabaseSyncService (b9 & b10: Koneksi Data ke Supabase)', () => {
       supabaseSyncService.setCustomClient(mockClient);
 
       const result = await supabaseSyncService.pullAll();
-      // Temuan 4: pulled HANYA menghitung data tabel yang valid (3 data), bukan 4
       expect(result.pulled).toBe(3);
 
-      // Verifikasi users di lokal terbarui (old user terhapus, cloud owner ada)
+      // Kedua user ada (hasil gabungan, bukan menimpa lokal!)
       const users = await db.users.toArray();
-      expect(users).toHaveLength(1);
-      expect(users[0]?.id).toBe('user-cloud-1');
-      expect(users[0]?.name).toBe('Cloud Owner');
+      expect(users).toHaveLength(2);
+      expect(users.some((u) => u.id === 'user-local-only')).toBe(true);
+      expect(users.some((u) => u.id === 'user-cloud-1')).toBe(true);
 
-      // Verifikasi brands di lokal
       const brands = await db.brands.toArray();
       expect(brands).toHaveLength(1);
       expect(brands[0]?.name).toBe('Axis');
 
-      // Verifikasi appSettings id dinormalisasi ke number
       const settings = await db.appSettings.get(1);
       expect(settings?.theme).toBe('dark');
       expect(settings?.shiftTolerance).toBe(10000);
